@@ -57,6 +57,14 @@ final class ReferralRegistrationTest extends WebIntegrationTestCase
         }
     }
 
+    protected function tearDown(): void
+    {
+        // The budget lives in the cache pool, which outlives the run: a spent one would silence the next suites.
+        $this->limiter('referral_code_check')->create('127.0.0.1')->reset();
+
+        parent::tearDown();
+    }
+
     public function testTheLinkOfASponsorFillsTheCodeInTheSignUpForm(): void
     {
         $this->client->request('GET', '/referral/'.strtolower($this->code));
@@ -149,16 +157,33 @@ final class ReferralRegistrationTest extends WebIntegrationTestCase
         self::assertSame(0, ReferralQuery::create()->count());
     }
 
-    public function testTooManyCodeAttemptsFromOneAddressAreAnswered(): void
+    public function testAClientOverItsRefusalsGetsAnAccountWithoutReferralAndNoMessage(): void
     {
         $crawler = $this->client->request('GET', '/customer/register');
-        $limiter = $this->limiter('referral_code_check')->create('127.0.0.1');
-        $limiter->consume(10);
+        $this->limiter('referral_code_check')->create('127.0.0.1')->consume(10);
 
         $this->post($crawler, 'flooder@example.test', $this->code);
 
-        self::assertNull(CustomerQuery::create()->findOneByEmail('flooder@example.test'));
-        self::assertStringContainsString('Too many attempts, please try again later.', $this->client->followRedirect()->html());
+        $customer = CustomerQuery::create()->findOneByEmail('flooder@example.test');
+        self::assertNotNull($customer, 'the account is created');
+        self::assertSame(0, ReferralQuery::create()->count(), 'nothing is attached');
+        self::assertNull($customer->getSponsor());
+        self::assertStringNotContainsString(self::REFUSAL, (string) $this->client->getResponse()->getContent());
+    }
+
+    public function testOnlyARefusedCodeCostsATry(): void
+    {
+        $remaining = fn (): int => $this->limiter('referral_code_check')->create('127.0.0.1')->consume(0)->getRemainingTokens();
+        self::assertSame(10, $remaining());
+
+        $crawler = $this->client->request('GET', '/customer/register');
+        $this->post($crawler, 'unknown@example.test', 'ZZZZZZZZZZ');
+        self::assertSame(9, $remaining(), 'a refused code costs one');
+
+        $crawler = $this->client->request('GET', '/customer/register');
+        $this->post($crawler, 'newcomer@example.test', $this->code);
+        self::assertNotNull(ReferralQuery::create()->findOneBySponsorCustomerId($this->sponsor->getId()), 'a usable code attaches');
+        self::assertSame(9, $remaining(), 'a usable code costs nothing');
     }
 
     private function limiter(string $name): RateLimiterFactoryInterface

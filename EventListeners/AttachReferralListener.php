@@ -21,6 +21,7 @@ use Referral\Model\Map\ReferralTableMap;
 use Referral\Model\Referral as ReferralModel;
 use Referral\Reward\RewardFactory;
 use Referral\Reward\RewardIssuerInterface;
+use Referral\Service\CodeCheckLimiter;
 use Referral\Service\ReferralCodeChecker;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -44,6 +45,7 @@ final readonly class AttachReferralListener implements EventSubscriberInterface
     public function __construct(
         private RequestStack $requestStack,
         private ReferralCodeChecker $checker,
+        private CodeCheckLimiter $limiter,
         private RewardFactory $rewardFactory,
         #[AutowireIterator('referral.reward_issuer')]
         private iterable $issuers,
@@ -74,6 +76,14 @@ final readonly class AttachReferralListener implements EventSubscriberInterface
         $posted = $request->request->all()[RegisterFormListener::FORM_NAME] ?? null;
         $raw = \is_array($posted) ? ($posted[RegisterFormListener::FIELD] ?? null) : null;
         if (!\is_string($raw) || '' === trim($raw)) {
+            return;
+        }
+
+        // The form let a client over its budget of refused codes through without checking the code: nothing is
+        // attached for it, whatever the code is.
+        if ($this->limiter->isExhausted($request->getClientIp())) {
+            Tlog::getInstance()->info('Referral: a code was ignored at account creation, the client is over its limit');
+
             return;
         }
 

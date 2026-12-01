@@ -39,9 +39,10 @@ amounts 0 or more, the coupon validity at least 1 day, the monthly cap 0 or more
 - **Sign-up attachment** works only through the Flexy registration form (`flexybundle_form_customer_register_form`):
   the code is read from that posted form. An account created elsewhere (API, back office, another form) is never
   attached.
-- **Code-check limiter**: the check of a typed code is limited per client IP (`referral_code_check`, 10 tries per 15
-  minutes). Behind a reverse proxy or a CDN, set `framework.trusted_proxies`, otherwise every visitor shares the
-  proxy's address and one quota.
+- **Code-check limiter**: refused codes are limited per client IP (`referral_code_check`, 10 refusals per 15
+  minutes); a usable code costs nothing. Over the limit the sign-up is not refused: the account is created
+  without a referral, whatever code was typed, and the form says nothing. Behind a reverse proxy or a CDN, set
+  `framework.trusted_proxies`, otherwise every visitor shares the proxy's address and one quota.
 - **Prefilled code**: the code of a referral link is remembered for the sign-up form and shown only while it can
   be used (programme on, code active).
 - **Final statuses**: `capped` and `cancelled` are final. A later status change of the referee's orders never

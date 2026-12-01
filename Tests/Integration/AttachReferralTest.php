@@ -26,6 +26,7 @@ use Referral\Referral;
 use Referral\Reward\CouponRewardIssuer;
 use Referral\Service\ReferralCodeProvider;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Thelia\Core\Event\Customer\CustomerCreateOrUpdateEvent;
 use Thelia\Core\Event\Customer\CustomerCreateOrUpdateMinimalEvent;
 use Thelia\Core\Event\TheliaEvents;
@@ -46,6 +47,18 @@ use Thelia\Test\ActionIntegrationTestCase;
  */
 final class AttachReferralTest extends ActionIntegrationTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The budget of refused codes lives in the cache pool, which outlives the run.
+        $limiter = static::getContainer()->get('limiter.referral_code_check');
+        self::assertInstanceOf(RateLimiterFactoryInterface::class, $limiter);
+        foreach (['127.0.0.1', 'unknown'] as $key) {
+            $limiter->create($key)->reset();
+        }
+    }
+
     protected function tearDown(): void
     {
         $this->getService(SecurityContext::class)->clearCustomerUser();

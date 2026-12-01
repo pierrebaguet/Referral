@@ -16,12 +16,11 @@ namespace Referral\EventListeners;
 
 use Referral\Controller\Front\ReferralLinkController;
 use Referral\Referral;
+use Referral\Service\CodeCheckLimiter;
 use Referral\Service\ReferralCodeChecker;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
@@ -43,8 +42,7 @@ final readonly class RegisterFormListener implements EventSubscriberInterface
         private RequestStack $requestStack,
         private TranslatorInterface $translator,
         private ReferralCodeChecker $checker,
-        #[Autowire(service: 'limiter.referral_code_check')]
-        private RateLimiterFactoryInterface $limiter,
+        private CodeCheckLimiter $limiter,
     ) {
     }
 
@@ -80,10 +78,10 @@ final readonly class RegisterFormListener implements EventSubscriberInterface
             return;
         }
 
-        $key = $this->requestStack->getMainRequest()?->getClientIp() ?? 'unknown';
-        if (!$this->limiter->create($key)->consume()->isAccepted()) {
-            $context->addViolation($this->translator->trans('Too many attempts, please try again later.', [], Referral::MESSAGE_DOMAIN));
-
+        // Over its budget of refusals, a client is not told so and its code is not checked: the account is
+        // created without a referral (AttachReferralListener attaches nothing for it).
+        $clientIp = $this->requestStack->getMainRequest()?->getClientIp();
+        if ($this->limiter->isExhausted($clientIp)) {
             return;
         }
 
@@ -91,6 +89,7 @@ final readonly class RegisterFormListener implements EventSubscriberInterface
         $email = $root instanceof \Symfony\Component\Form\FormInterface && $root->has('email') ? $root->get('email')->getData() : null;
 
         if (null === $this->checker->findUsableCode((string) $value, \is_string($email) ? $email : null)) {
+            $this->limiter->recordRefusal($clientIp);
             $context->addViolation($this->translator->trans('This referral code cannot be used.', [], Referral::MESSAGE_DOMAIN));
         }
     }
