@@ -51,7 +51,7 @@ final readonly class ReferralAccountReader
         JOIN `customer` c ON c.id = r.referee_customer_id
         LEFT JOIN `referral_reward` rw ON rw.referral_id = r.id AND rw.beneficiary = :beneficiary
         LEFT JOIN `coupon` cp ON cp.id = rw.coupon_id
-        LEFT JOIN `coupon_customer_count` cc ON cc.coupon_id = cp.id AND cc.customer_id = :sponsor
+        LEFT JOIN `coupon_customer_count` cc ON cc.coupon_id = cp.id AND cc.customer_id = :coupon_customer
         WHERE r.sponsor_customer_id = :sponsor
         ORDER BY r.created_at DESC, r.id DESC
         SQL;
@@ -59,7 +59,7 @@ final readonly class ReferralAccountReader
     public function read(int $sponsorCustomerId, string $code, string $link, \DateTimeImmutable $now, ?ConnectionInterface $connection = null): ReferralAccountView
     {
         $statement = ($connection ?? Propel::getConnection())->prepare(self::SQL);
-        $statement->execute(['beneficiary' => RewardFactory::BENEFICIARY_SPONSOR, 'sponsor' => $sponsorCustomerId]);
+        $statement->execute(['beneficiary' => RewardFactory::BENEFICIARY_SPONSOR, 'coupon_customer' => $sponsorCustomerId, 'sponsor' => $sponsorCustomerId]);
 
         $referees = [];
         $rewards = [];

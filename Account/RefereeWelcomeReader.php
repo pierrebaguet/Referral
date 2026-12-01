@@ -35,7 +35,7 @@ final readonly class RefereeWelcomeReader
             (COALESCE(cp.is_used, 0) = 1 OR COALESCE(cc.count, 0) > 0) AS used
         FROM `referral_reward` rw
         JOIN `coupon` cp ON cp.id = rw.coupon_id
-        LEFT JOIN `coupon_customer_count` cc ON cc.coupon_id = cp.id AND cc.customer_id = :customer
+        LEFT JOIN `coupon_customer_count` cc ON cc.coupon_id = cp.id AND cc.customer_id = :coupon_customer
         WHERE rw.customer_id = :customer AND rw.beneficiary = :beneficiary AND rw.status = 'issued'
         LIMIT 1
         SQL;
@@ -43,7 +43,7 @@ final readonly class RefereeWelcomeReader
     public function find(int $customerId, \DateTimeImmutable $now, ?ConnectionInterface $connection = null): ?RefereeWelcome
     {
         $statement = ($connection ?? Propel::getConnection())->prepare(self::SQL);
-        $statement->execute(['customer' => $customerId, 'beneficiary' => RewardFactory::BENEFICIARY_REFEREE]);
+        $statement->execute(['coupon_customer' => $customerId, 'customer' => $customerId, 'beneficiary' => RewardFactory::BENEFICIARY_REFEREE]);
 
         /** @var array<string, string|null>|false $row */
         $row = $statement->fetch(\PDO::FETCH_ASSOC);
