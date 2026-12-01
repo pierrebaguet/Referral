@@ -26,6 +26,7 @@ use Referral\Referral;
 use Referral\Reward\CouponRewardIssuer;
 use Referral\Service\ReferralCodeProvider;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Thelia\Core\Event\Customer\CustomerCreateOrUpdateEvent;
 use Thelia\Core\Event\Customer\CustomerCreateOrUpdateMinimalEvent;
 use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\Security\SecurityContext;
@@ -147,6 +148,26 @@ final class AttachReferralTest extends ActionIntegrationTestCase
         self::assertSame(0, ReferralRewardQuery::create()->count());
         self::assertNull(CustomerQuery::create()->findPk($self->getId())?->getSponsor());
         self::assertNull(CustomerQuery::create()->findPk($unknown->getId())?->getSponsor());
+    }
+
+    public function testAnExistingAccountThatPostsACodeWithItsProfileIsNotAttached(): void
+    {
+        $this->settingsWithoutMinimumAmount();
+        [, $code] = $this->sponsorWithCode();
+        $existing = $this->factory->customer($this->factory->customerTitle());
+
+        // The code is only read when an account is created: no other customer event reaches the
+        // listener, and a profile update posts it in vain.
+        self::assertSame([TheliaEvents::CREATE_CUSTOMER_MINIMAL], array_keys(AttachReferralListener::getSubscribedEvents()));
+        $this->postCode($code);
+        $this->dispatcher->dispatch((new CustomerCreateOrUpdateEvent(firstname: 'Still'))->setCustomer($existing), TheliaEvents::CUSTOMER_UPDATEPROFILE);
+
+        $reloaded = CustomerQuery::create()->findPk($existing->getId());
+        self::assertInstanceOf(Customer::class, $reloaded);
+        self::assertSame('Still', $reloaded->getFirstname());
+        self::assertNotSame($code, $reloaded->getSponsor());
+        self::assertSame(0, ReferralQuery::create()->filterByRefereeCustomerId($existing->getId())->count());
+        self::assertSame(0, ReferralRewardQuery::create()->filterByCustomerId($existing->getId())->count());
     }
 
     public function testASecondAttachmentOfTheSameAccountIsIgnored(): void
