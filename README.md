@@ -5,7 +5,8 @@ and places a first qualifying order triggers a reward for both, issued as a pers
 
 ## Installation
 
-Requires Thelia 3.4.0 or later. Place the module in `local/modules/Referral`, then:
+Requires Thelia 3.4.0 or later and the Flexy front-office theme (`thelia/flexy` 1.4, declared in `composer.json`): the sign-up
+form, the `/referral/{code}` link and the account tab are Flexy pages. Place the module in `local/modules/Referral`, then:
 
     php bin/console module:refresh
     php bin/console module:activate Referral
@@ -49,7 +50,9 @@ amounts 0 or more, the coupon validity at least 1 day, the monthly cap 0 or more
   error (it could neither lock nor count safely, and its rollback would doom the caller's transaction); the
   catch-up command reviews the referral again outside any transaction.
 - **Final statuses**: `capped` and `cancelled` are final. A later status change of the referee's orders never
-  reopens such a referral.
+  reopens such a referral. In particular a `capped` referral stays capped even if the order of a referee that was
+  rewarded under the same cap is refunded afterwards: the freed place is not given back, so a sponsor can end up
+  with no reward from that month's referrals.
 - **Welcome coupon**: the referee's coupon is issued at sign-up, before any paid order. The minimum cart amount
   (`referee_minimum_amount`) is the merchant's brake against throwaway accounts: set it above 0.
 - **Failed issuance**: when a reward cannot be issued, nothing is written and the referral stays `registered`; an
