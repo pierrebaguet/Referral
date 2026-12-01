@@ -116,7 +116,8 @@ left as it is, and the sponsor gets the usual email. Declared on the `thelia` sc
     php bin/console referral:purge-expired-coupons [--dry-run]
 
 Deletes, in batches, the coupons issued by the module that are expired and were never used (no
-`coupon_customer_count` row, not flagged used). The reward keeps its `coupon_code`; `coupon_id` becomes null.
+`coupon_customer_count` row, not present in an order line `order_coupon`, by `coupon_id` or by code: the core
+counts a use only when the order is paid, so the coupon of an unpaid order stays; not flagged used either). The reward keeps its `coupon_code`; `coupon_id` becomes null.
 `--dry-run` only counts. The command is declared on the `thelia` schedule (`0 3 * * *`), run by
 `messenger:consume scheduler_thelia`.
 

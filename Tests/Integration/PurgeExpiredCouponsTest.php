@@ -29,6 +29,7 @@ use Thelia\Model\CouponCustomerCount;
 use Thelia\Model\CouponQuery;
 use Thelia\Model\CustomerQuery;
 use Thelia\Model\Event\CustomerEvent;
+use Thelia\Model\OrderCoupon;
 use Thelia\Test\ActionIntegrationTestCase;
 
 /**
@@ -58,6 +59,7 @@ final class PurgeExpiredCouponsTest extends ActionIntegrationTestCase
         (new CouponCustomerCount())->setCouponId($used->getCouponId())->setCustomerId($customerId)->setCount(1)->save();
         $valid = $this->reward(expired: false);
         $flagged = $this->reward(expired: true);
+        // A state the core never writes (it only counts uses): kept as a defence.
         CouponQuery::create()->filterById($flagged->getCouponId())->update(['IsUsed' => 1]);
 
         $this->purge([]);
@@ -65,6 +67,30 @@ final class PurgeExpiredCouponsTest extends ActionIntegrationTestCase
         self::assertNotNull(CouponQuery::create()->findPk($used->getCouponId()), 'used: kept');
         self::assertNotNull(CouponQuery::create()->findPk($valid->getCouponId()), 'valid: kept');
         self::assertNotNull(CouponQuery::create()->findPk($flagged->getCouponId()), 'flagged used: kept');
+    }
+
+    public function testACouponOfAnUnpaidOrderSurvivesThePurgeTheCustomerDeletionAndTheUninstall(): void
+    {
+        $byId = $this->reward(expired: true);
+        $byCode = $this->reward(expired: true);
+        $unused = $this->reward(expired: true);
+        $this->orderCouponOf($byId, withCouponId: true);
+        $this->orderCouponOf($byCode, withCouponId: false);
+
+        $this->purge([]);
+
+        self::assertNotNull(CouponQuery::create()->findPk($byId->getCouponId()), 'in an unpaid order, found by coupon_id: kept');
+        self::assertNotNull(CouponQuery::create()->findPk($byCode->getCouponId()), 'in an unpaid order, found by its code: kept');
+        self::assertNull(CouponQuery::create()->findPk($unused->getCouponId()), 'unused: deleted');
+
+        UnusedCouponPurger::deleteAllUnused(Propel::getConnection());
+        self::assertNotNull(CouponQuery::create()->findPk($byId->getCouponId()), 'uninstall: kept');
+        self::assertNotNull(CouponQuery::create()->findPk($byCode->getCouponId()), 'uninstall: kept by code');
+
+        $customerId = (int) $byId->getCustomerId();
+        $this->dispatch(new CustomerEvent(CustomerQuery::create()->findPk($customerId)), TheliaEvents::CUSTOMER_DELETEACCOUNT);
+        self::assertNull(CustomerQuery::create()->findPk($customerId), 'the customer is gone');
+        self::assertNotNull(CouponQuery::create()->findPk($byId->getCouponId()), 'customer deletion: kept');
     }
 
     public function testItNeverTouchesACouponThatIsNotTheModulesOwn(): void
@@ -170,6 +196,31 @@ final class PurgeExpiredCouponsTest extends ActionIntegrationTestCase
         ]);
 
         return $reward;
+    }
+
+    /**
+     * The line the core writes when an order is placed with the coupon, long before any payment.
+     */
+    private function orderCouponOf(\Referral\Model\ReferralReward $reward, bool $withCouponId): void
+    {
+        $coupon = CouponQuery::create()->findPk($reward->getCouponId());
+        $order = $this->factory->order($this->factory->customer($this->factory->customerTitle()));
+        (new OrderCoupon())
+            ->setOrderId($order->getId())
+            ->setCouponId($withCouponId ? $coupon->getId() : null)
+            ->setCode($coupon->getCode())
+            ->setType($coupon->getType())
+            ->setAmount('10')
+            ->setTitle('Referral')
+            ->setShortDescription('Referral')
+            ->setDescription('Referral')
+            ->setExpirationDate($coupon->getExpirationDate())
+            ->setIsCumulative(0)
+            ->setIsRemovingPostage(0)
+            ->setIsAvailableOnSpecialOffers(1)
+            ->setSerializedConditions('[]')
+            ->setPerCustomerUsageCount(0)
+            ->save();
     }
 
     /**

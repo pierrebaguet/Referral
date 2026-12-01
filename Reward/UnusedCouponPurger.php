@@ -23,18 +23,28 @@ use Referral\Service\ReferralClock;
  * Deletes the coupons the module issued that nobody used: the expired ones on a schedule, all of them when
  * the module is deleted. A coupon that was used stays, since the orders that carry its code mention it.
  *
+ * "Used" is read from the orders: the core counts a use (`coupon_customer_count`) only when an order is paid,
+ * so a coupon of an order still waiting for its payment (cheque, transfer) has no count yet, but has an
+ * `order_coupon` row, found by `coupon_id` or, for a row without one, by its code. The `is_used` flag is
+ * kept as a defence only: the core never writes it, so production does not reach that state.
+ *
  * A reward keeps its `coupon_code` when its coupon goes: the foreign key sets `coupon_id` to null.
  */
 final readonly class UnusedCouponPurger
 {
     public const BATCH_SIZE = 200;
 
+    // `cp.is_used = 0` is always true with the core as it is today; it guards a state production does not reach.
     private const UNUSED_COUPON_OF_THE_MODULE = <<<'SQL'
         SELECT DISTINCT cp.id
         FROM `coupon` cp
         JOIN `referral_reward` rw ON rw.coupon_id = cp.id
         WHERE cp.is_used = 0
           AND NOT EXISTS (SELECT 1 FROM `coupon_customer_count` cc WHERE cc.coupon_id = cp.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM `order_coupon` oc
+              WHERE oc.coupon_id = cp.id OR (oc.coupon_id IS NULL AND oc.code = cp.code)
+          )
         SQL;
 
     public function __construct(private ReferralClock $clock)
