@@ -42,7 +42,7 @@ use Twig\Environment;
  * Viewing needs the VIEW right on the module, saving and cancelling the UPDATE one.
  */
 #[Route('/admin/module/Referral', name: 'referral.bo')]
-class ReferralBackOfficeController extends BaseAdminController
+final class ReferralBackOfficeController extends BaseAdminController
 {
     public const PAGE_SIZE = 20;
 
@@ -110,8 +110,8 @@ class ReferralBackOfficeController extends BaseAdminController
         ]));
     }
 
-    #[Route('/rewards/{reward_id}/cancel', name: '.reward.cancel', methods: ['POST'], requirements: ['reward_id' => '\d+'])]
-    public function cancel(int $reward_id, Request $request, TokenProvider $tokens, RewardCanceller $canceller): Response
+    #[Route('/rewards/{rewardId}/cancel', name: '.reward.cancel', methods: ['POST'], requirements: ['rewardId' => '\d+'])]
+    public function cancel(int $rewardId, Request $request, TokenProvider $tokens, RewardCanceller $canceller): Response
     {
         if (null !== $response = $this->checkAuth([AdminResources::MODULE], [Referral::getModuleCode()], AccessManager::UPDATE)) {
             return $response;
@@ -119,7 +119,7 @@ class ReferralBackOfficeController extends BaseAdminController
 
         $tokens->checkToken((string) $request->request->get('_token', ''));
 
-        $reward = ReferralRewardQuery::create()->findPk($reward_id);
+        $reward = ReferralRewardQuery::create()->findPk($rewardId);
         $reason = trim((string) $request->request->get('reason', ''));
 
         if (null === $reward) {

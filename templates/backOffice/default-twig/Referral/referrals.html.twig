@@ -85,7 +85,7 @@
 											<div class="small text-body-secondary">{{ _self.reasonLabel(reward.cancel_reason, monthly_cap) }}</div>
 										{% endif %}
 										{% if reward.status == 'issued' and can_update %}
-											<form method="post" class="input-group input-group-sm mt-1" action="{{ path('referral.bo.reward.cancel', {'reward_id': reward.id}) }}">
+											<form method="post" class="input-group input-group-sm mt-1" action="{{ path('referral.bo.reward.cancel', {'rewardId': reward.id}) }}">
 												<input type="hidden" name="_token" value="{{ assignToken() }}">
 												<input type="text" name="reason" class="form-control" required maxlength="255" placeholder="{{ 'Reason'|trans({}, domain) }}" aria-label="{{ 'Reason'|trans({}, domain) }}">
 												<button type="submit" class="btn btn-outline-danger" data-testid="referral-cancel">{{ 'Cancel the reward'|trans({}, domain) }}</button>
