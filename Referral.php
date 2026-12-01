@@ -169,8 +169,9 @@ class Referral extends BaseModule
      * tables. `is_initialized` goes with the settings, so a reinstall creates the tables again. A coupon
      * that was used stays: the orders carry its code.
      *
-     * Without it, tables, settings and coupons are kept together, `is_initialized` included: a reinstall
-     * finds the program as it was.
+     * Without it, the tables and the coupons stay. The core removes the module settings with the module, and
+     * activating it again keeps the existing tables (their presence, not `is_initialized`, decides whether
+     * `Config/thelia.sql` runs) and restores the default settings.
      */
     public function destroy(?ConnectionInterface $con = null, $deleteModuleData = false): void
     {
