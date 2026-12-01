@@ -37,6 +37,10 @@ use Thelia\Form\BaseForm;
  */
 class ReferralSettingsForm extends BaseForm
 {
+    public function __construct(private readonly ReferralSettings $settings)
+    {
+    }
+
     public static function getName(): string
     {
         return 'referral_settings_form';
@@ -44,7 +48,7 @@ class ReferralSettingsForm extends BaseForm
 
     protected function buildForm(): void
     {
-        $settings = new ReferralSettings();
+        $settings = $this->settings;
 
         $this->formBuilder
             ->add(Referral::CONFIG_ENABLED, CheckboxType::class, [
