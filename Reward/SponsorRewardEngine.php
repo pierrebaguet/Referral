@@ -14,9 +14,11 @@ declare(strict_types=1);
 
 namespace Referral\Reward;
 
+use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Connection\ConnectionInterface;
 use Propel\Runtime\Exception\PropelException;
 use Propel\Runtime\Propel;
+use Referral\EventListeners\AttachReferralListener;
 use Referral\Model\Map\ReferralTableMap;
 use Referral\Model\Referral as ReferralModel;
 use Referral\Model\ReferralQuery;
@@ -112,13 +114,19 @@ final readonly class SponsorRewardEngine
             return $issued;
         } catch (PropelException $exception) {
             $connection->rollBack();
-            // The unique index (referral, beneficiary) is the last guard against a second sponsor reward.
-            Tlog::getInstance()->warning('Referral: the review of referral #'.$referralId.' was undone ('.$exception::class.': '.$exception->getMessage().')');
+            // The unique index (referral, beneficiary) is the last guard against a second sponsor reward: an
+            // expected outcome of two reviews meeting. Any other failure is an error, retried by the catch-up command.
+            $message = 'Referral: the review of referral #'.$referralId.' was undone ('.$exception::class.': '.$exception->getMessage().')';
+            if (AttachReferralListener::violatesTheUniqueIndex($exception, 'referral_reward_referral_beneficiary_unique')) {
+                Tlog::getInstance()->info($message);
+            } else {
+                Tlog::getInstance()->error($message);
+            }
 
             return null;
         } catch (\Throwable $exception) {
             $connection->rollBack();
-            // The transaction is undone, the referral stays registered: the next status change of an order retries.
+            // The transaction is undone, the referral stays registered: the catch-up command retries.
             Tlog::getInstance()->error('Referral: the review of referral #'.$referralId.' failed, order #'.($referral?->getTriggerOrderId() ?? 'unknown').' ('.$exception::class.': '.$exception->getMessage().')');
 
             return null;
@@ -244,24 +252,43 @@ final readonly class SponsorRewardEngine
      */
     private function firstValidatingOrderOf(ReferralModel $referral, ConnectionInterface $connection): ?array
     {
-        /** @var list<array{Id: int|string, StatusId: int|string|null}> $orders */
+        $statusIds = $this->validatingStatusIds($connection);
+        if ([] === $statusIds) {
+            return null;
+        }
+
+        /** @var list<array{Id: int|string}> $orders */
         $orders = OrderQuery::create()
             ->filterByCustomerId($referral->getRefereeCustomerId())
             // Every date of the module is written to the second: an order of that very second counts.
             ->filterByCreatedAt(['min' => $referral->getCreatedAt('Y-m-d H:i:s')])
+            ->filterByStatusId($statusIds, Criteria::IN)
             ->orderById()
+            ->limit(1)
+            // Two columns: Propel answers a single selected column as bare values.
             ->select(['Id', 'StatusId'])
             ->find($connection)
             ->getData();
 
-        foreach ($orders as $order) {
-            $status = null === $order['StatusId'] ? null : OrderStatusQuery::create()->findPk((int) $order['StatusId'], $connection);
-            if ($status instanceof OrderStatus && !$status->isCancelled() && !$status->isRefunded() && $this->validatesTheReferral($status)) {
-                return ['id' => (int) $order['Id']];
+        return [] === $orders ? null : ['id' => (int) $orders[0]['Id']];
+    }
+
+    /**
+     * The order statuses that validate a referral under the current settings: the trigger status, not
+     * cancelled, not refunded. The single definition of "validating", shared with the catch-up command.
+     *
+     * @return list<int>
+     */
+    public function validatingStatusIds(?ConnectionInterface $connection = null): array
+    {
+        $ids = [];
+        foreach (OrderStatusQuery::create()->find($connection) as $status) {
+            if (!$status->isCancelled() && !$status->isRefunded() && $this->validatesTheReferral($status)) {
+                $ids[] = $status->getId();
             }
         }
 
-        return null;
+        return $ids;
     }
 
     /**

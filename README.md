@@ -47,7 +47,8 @@ amounts 0 or more, the coupon validity at least 1 day, the monthly cap 0 or more
 - **Welcome coupon**: the referee's coupon is issued at sign-up, before any paid order. The minimum cart amount
   (`referee_minimum_amount`) is the merchant's brake against throwaway accounts: set it above 0.
 - **Failed issuance**: when a reward cannot be issued, nothing is written and the referral stays `registered`; an
-  error is logged with the referral and order ids, and the next status change of the referee's orders retries.
+  error is logged with the referral and order ids, and the next status change of the referee's orders retries, as
+  does the catch-up command (see below).
 - **Customer deletion**: the unused coupons of the customer's rewards are deleted with the account; used ones stay.
 - **Purge**: coupons are deleted directly in SQL, so no `COUPON_DELETE` event is dispatched.
 
@@ -99,6 +100,16 @@ friends they sponsored (first name, sign-up date, status), their own sign-up as 
 On anonymization a sponsor's code is deactivated (nobody can sign up with it again; the rewards of the friends
 already referred stay valid). A referee's referral row stays: it holds ids, a status and dates only, and is what the
 sponsor's statistics are made of.
+
+## Catch-up of pending rewards
+
+    php bin/console referral:retry-pending-rewards
+
+Reviews again the referrals still `registered` whose referee has a validating order (the trigger status, placed
+after the referral), so that a sponsor reward that failed once is issued without waiting for another status change
+of the order. At most 200 referrals per pass, oldest first; the review is idempotent, a referral settled meanwhile is
+left as it is, and the sponsor gets the usual email. Declared on the `thelia` schedule (`*/15 * * * *`), run by
+`messenger:consume scheduler_thelia`, like the purge.
 
 ## Purge of expired coupons
 

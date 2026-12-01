@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Referral\Tests\Integration;
 
 use Propel\Runtime\Propel;
+use Referral\Command\RetryPendingRewardsCommand;
 use Referral\Model\Referral as ReferralModel;
 use Referral\Model\ReferralCodeQuery;
 use Referral\Model\ReferralQuery;
@@ -29,9 +30,11 @@ use Referral\Service\ReferralClock;
 use Referral\Service\ReferralCodeProvider;
 use Referral\Service\ReferralSettings;
 use Referral\Service\SameAddressDetector;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\RawMessage;
+use Symfony\Component\Scheduler\Attribute\AsCronTask;
 use Thelia\Core\Event\Order\OrderEvent;
 use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\Security\SecurityContext;
@@ -414,6 +417,70 @@ final class SponsorRewardTest extends ActionIntegrationTestCase
         self::assertSame('cancelled', $referral->getStatus());
         self::assertSame('sponsor_inactive', $referral->getStatusReason());
         self::assertSame(0, $this->sponsorRewardsOf($sponsor));
+    }
+
+    public function testTheCatchUpCommandIssuesTheRewardAFailedReviewLeftPending(): void
+    {
+        [$sponsor] = $this->sponsorWithCode();
+        [$referee, $referral] = $this->refereeOf($sponsor);
+        [, $unpaidReferral] = $this->refereeOf($sponsor);
+        [$oldReferee, $oldReferral] = $this->refereeOf($sponsor);
+        $order = $this->factory->order($referee);
+        $paid = OrderStatusQuery::create()->findOneByCode(OrderStatus::CODE_PAID);
+        self::assertInstanceOf(OrderStatus::class, $paid);
+        $order->setStatusId($paid->getId())->save();
+        $oldOrder = $this->factory->order($oldReferee);
+        $oldOrder->setStatusId($paid->getId())->save();
+        $this->getPropelConnection()->exec("UPDATE `order` SET `created_at` = '2000-01-01 10:00:00' WHERE `id` = ".(int) $oldOrder->getId());
+
+        $failing = new SponsorRewardEngine(
+            $this->getService(ReferralSettings::class),
+            $this->getService(RewardFactory::class),
+            $this->getService(RewardCanceller::class),
+            $this->getService(SameAddressDetector::class),
+            $this->getService(ReferralClock::class),
+            [new class implements RewardIssuerInterface {
+                public function supports(string $rewardType): bool
+                {
+                    return true;
+                }
+
+                public function issue(ReferralReward $reward, Customer $beneficiary): void
+                {
+                    throw new \RuntimeException('the coupon could not be created');
+                }
+
+                public function revoke(ReferralReward $reward): void
+                {
+                }
+            }],
+        );
+        self::assertNull($failing->review($referral->getId(), $sponsor->getId()));
+        self::assertSame('registered', $this->reread($referral)->getStatus());
+
+        $tester = new CommandTester($this->getService(RetryPendingRewardsCommand::class));
+        $tester->execute([]);
+
+        self::assertStringContainsString('Sponsor rewards issued: 1', $tester->getDisplay());
+        self::assertSame('rewarded', $this->reread($referral)->getStatus());
+        self::assertSame($order->getId(), $this->reread($referral)->getTriggerOrderId());
+        self::assertSame(1, $this->sponsorRewardsOf($sponsor));
+        self::assertCount(1, $this->mailsTo((string) $sponsor->getEmail()));
+        self::assertSame('registered', $this->reread($unpaidReferral)->getStatus(), 'no order: left alone');
+        self::assertSame('registered', $this->reread($oldReferral)->getStatus(), 'an order before the referral: left alone');
+
+        $tester->execute([]);
+        self::assertStringContainsString('Sponsor rewards issued: 0', $tester->getDisplay());
+        self::assertSame(1, $this->sponsorRewardsOf($sponsor), 'a second pass rewards nothing more');
+    }
+
+    public function testTheCatchUpCommandIsScheduledEveryFifteenMinutesOnTheTheliaSchedule(): void
+    {
+        $attributes = (new \ReflectionClass(RetryPendingRewardsCommand::class))->getAttributes(AsCronTask::class);
+
+        self::assertCount(1, $attributes);
+        self::assertSame('*/15 * * * *', $attributes[0]->newInstance()->expression);
+        self::assertSame(['thelia'], (array) $attributes[0]->newInstance()->schedule);
     }
 
     public function testAnOrderOfACustomerWhoIsNotARefereeCostsOneQueryOnTheReferralTables(): void

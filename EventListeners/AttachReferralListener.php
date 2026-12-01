@@ -139,10 +139,18 @@ final readonly class AttachReferralListener implements EventSubscriberInterface
      */
     public static function isTheRefereeAlreadyAttached(\Throwable $exception): bool
     {
+        return self::violatesTheUniqueIndex($exception, 'referral_referee_customer_id_unique');
+    }
+
+    /**
+     * True for the violation (SQLSTATE 23000) of the named unique index, found in the chain of causes.
+     */
+    public static function violatesTheUniqueIndex(\Throwable $exception, string $indexName): bool
+    {
         for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
             if ($current instanceof \PDOException
                 && '23000' === self::sqlStateOf($current)
-                && str_contains($current->getMessage(), 'referral_referee_customer_id_unique')) {
+                && str_contains($current->getMessage(), $indexName)) {
                 return true;
             }
         }
