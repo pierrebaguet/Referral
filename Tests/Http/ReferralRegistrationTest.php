@@ -15,11 +15,14 @@ declare(strict_types=1);
 namespace Referral\Tests\Http;
 
 use FlexyBundle\Form\CustomerRegisterForm;
+use Referral\Model\ReferralCodeQuery;
 use Referral\Model\ReferralQuery;
+use Referral\Referral;
 use Referral\Service\ReferralCodeProvider;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Thelia\Domain\Customer\EmailAddress;
+use Thelia\Model\ConfigQuery;
 use Thelia\Model\Customer;
 use Thelia\Model\CustomerQuery;
 use Thelia\Test\FixtureFactory;
@@ -65,12 +68,32 @@ final class ReferralRegistrationTest extends WebIntegrationTestCase
         self::assertSame($this->code, $this->field($crawler)->attr('value'), 'the field is prefilled, in capitals');
     }
 
-    public function testALinkWithAnUnknownCodeIsKeptWithoutBeingLookedUp(): void
+    public function testARememberedCodeThatCannotBeUsedIsNotPrefilled(): void
     {
         $this->client->request('GET', '/referral/NOSUCHCODE');
         $crawler = $this->client->followRedirect();
+        self::assertSame('', (string) $this->field($crawler)->attr('value'), 'unknown code');
 
-        self::assertSame('NOSUCHCODE', $this->field($crawler)->attr('value'));
+        $this->client->request('GET', '/referral/'.$this->code);
+        $this->client->followRedirect();
+        ReferralCodeQuery::create()->filterByCode($this->code)->update(['Active' => 0]);
+        $crawler = $this->client->request('GET', '/customer/register');
+        self::assertSame('', (string) $this->field($crawler)->attr('value'), 'deactivated code');
+
+        ReferralCodeQuery::create()->filterByCode($this->code)->update(['Active' => 1]);
+        $crawler = $this->client->request('GET', '/customer/register');
+        self::assertSame($this->code, $this->field($crawler)->attr('value'), 'usable again');
+
+        // The settings are read through a static cache that a rollback does not empty: put it back.
+        try {
+            Referral::setConfigValue(Referral::CONFIG_ENABLED, '0');
+            ConfigQuery::resetCache();
+            $crawler = $this->client->request('GET', '/customer/register');
+            self::assertSame('', (string) $this->field($crawler)->attr('value'), 'programme off');
+        } finally {
+            Referral::setConfigValue(Referral::CONFIG_ENABLED, '1');
+            ConfigQuery::resetCache();
+        }
     }
 
     public function testTheSignUpFormWithoutALinkHasAnEmptyField(): void

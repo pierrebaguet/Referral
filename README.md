@@ -42,6 +42,8 @@ amounts 0 or more, the coupon validity at least 1 day, the monthly cap 0 or more
 - **Code-check limiter**: the check of a typed code is limited per client IP (`referral_code_check`, 10 tries per 15
   minutes). Behind a reverse proxy or a CDN, set `framework.trusted_proxies`, otherwise every visitor shares the
   proxy's address and one quota.
+- **Prefilled code**: the code of a referral link is remembered for the sign-up form and shown only while it can
+  be used (programme on, code active).
 - **Final statuses**: `capped` and `cancelled` are final. A later status change of the referee's orders never
   reopens such a referral.
 - **Welcome coupon**: the referee's coupon is issued at sign-up, before any paid order. The minimum cart amount

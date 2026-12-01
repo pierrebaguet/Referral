@@ -58,11 +58,14 @@ final readonly class RegisterFormListener implements EventSubscriberInterface
     public function addField(TheliaFormEvent $event): void
     {
         $remembered = $this->requestStack->getMainRequest()?->getSession()->get(ReferralLinkController::SESSION_KEY);
+        // A remembered code that cannot be used (programme off, code deactivated, unknown) is not shown: the
+        // visitor of an old link would otherwise be refused until they cleared the field.
+        $prefill = \is_string($remembered) && null !== $this->checker->findUsableCode($remembered, null) ? $remembered : null;
 
         $event->getForm()->getFormBuilder()->add(self::FIELD, TextType::class, [
             'required' => false,
             'label' => $this->translator->trans('Referral code', [], Referral::MESSAGE_DOMAIN),
-            'data' => \is_string($remembered) ? $remembered : null,
+            'data' => $prefill,
             'attr' => ['maxlength' => self::MAX_LENGTH, 'autocomplete' => 'off'],
             'constraints' => [
                 new Length(max: self::MAX_LENGTH),
