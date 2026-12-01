@@ -16,7 +16,6 @@ namespace Referral\DependencyInjection\Compiler;
 
 use Referral\Reward\LockedSectionProbe;
 use Referral\Reward\SponsorRewardEngine;
-use Referral\Tests\Integration\Concurrency\FileBarrierProbe;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -34,15 +33,24 @@ final readonly class LockedSectionProbeForTestsPass implements CompilerPassInter
      */
     public const TEST_TRANSACTION_LEVELS = 100;
 
+    /**
+     * Named as a string: the probe lives in Tests/, which the package of the module leaves out
+     * (.gitattributes), so shipped code must not refer to the class itself.
+     */
+    private const FILE_BARRIER_PROBE = 'Referral\\Tests\\Integration\\Concurrency\\FileBarrierProbe';
+
     public function process(ContainerBuilder $container): void
     {
         if ('test' !== $container->getParameter('kernel.environment')) {
             return;
         }
 
-        $container->register(FileBarrierProbe::class, FileBarrierProbe::class)
-            ->setArguments(['%env(default::REFERRAL_TEST_BARRIER_DIR)%']);
-        $container->setAlias(LockedSectionProbe::class, FileBarrierProbe::class);
+        // A module installed from its package has no Tests/: no probe then, the engine keeps its default one.
+        if (class_exists(self::FILE_BARRIER_PROBE)) {
+            $container->register(self::FILE_BARRIER_PROBE, self::FILE_BARRIER_PROBE)
+                ->setArguments(['%env(default::REFERRAL_TEST_BARRIER_DIR)%']);
+            $container->setAlias(LockedSectionProbe::class, self::FILE_BARRIER_PROBE);
+        }
 
         // An integration test runs inside the levels of its own transaction: they are not a caller's.
         if ($container->hasDefinition(SponsorRewardEngine::class)) {
