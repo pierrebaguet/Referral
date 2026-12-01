@@ -56,6 +56,8 @@ class Referral extends BaseModule
     public const CONFIG_CANCEL_ON_REFUND = 'cancel_on_refund';
     public const CONFIG_SAME_ADDRESS_CHECK = 'same_address_check';
 
+    public const TABLES = ['referral_code', 'referral', 'referral_reward'];
+
     public const DEFAULTS = [
         self::CONFIG_ENABLED => '1',
         self::CONFIG_REFEREE_VALUE_TYPE => 'amount',
@@ -77,10 +79,14 @@ class Referral extends BaseModule
     public function postActivation(?ConnectionInterface $con = null): void
     {
         // The tables decide, not the flag alone: a flag that survived a deletion must not keep the tables
-        // from being created, and tables that survived it (data kept) must not be dropped by the script.
-        if (!self::tablesExist($con ?? Propel::getConnection())) {
+        // from being created, and tables that survived it (data kept) must not be dropped by the script, which
+        // drops the three of them. A partial set is refused: replaying the script would delete what is left.
+        $missing = self::missingTables($con ?? Propel::getConnection());
+        if (\count($missing) === \count(self::TABLES)) {
             $database = new Database($con);
             $database->insertSql(null, [__DIR__.'/Config/thelia.sql']);
+        } elseif ([] !== $missing) {
+            throw new \RuntimeException('The tables of the referral program are only partly there (missing: '.implode(', ', $missing).'). Restore them, or drop the others, then activate the module again.');
         }
 
         self::setConfigValue('is_initialized', '1');
@@ -89,9 +95,14 @@ class Referral extends BaseModule
         $this->ensureMessages($con);
     }
 
-    private static function tablesExist(ConnectionInterface $connection): bool
+    /**
+     * @param list<string> $tables
+     *
+     * @return list<string> the tables of the module the database lacks
+     */
+    public static function missingTables(ConnectionInterface $connection, array $tables = self::TABLES): array
     {
-        return self::tableExists($connection, 'referral_reward');
+        return array_values(array_filter($tables, static fn (string $table): bool => !self::tableExists($connection, $table)));
     }
 
     /**
@@ -185,7 +196,7 @@ class Referral extends BaseModule
 
         $connection = $con ?? Propel::getConnection();
 
-        if (self::tablesExist($connection)) {
+        if (self::tableExists($connection, 'referral_reward')) {
             UnusedCouponPurger::deleteAllUnused($connection);
         }
 
