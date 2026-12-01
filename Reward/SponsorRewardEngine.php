@@ -157,7 +157,7 @@ final readonly class SponsorRewardEngine
             return null;
         }
 
-        $firstOrder = $this->firstValidatingOrderOf($referral->getRefereeCustomerId(), $connection);
+        $firstOrder = $this->firstValidatingOrderOf($referral, $connection);
         if (null === $firstOrder) {
             return null;
         }
@@ -236,15 +236,19 @@ final readonly class SponsorRewardEngine
     /**
      * The referee's earliest order that reached the validating state of the trigger. An order that never
      * reached it (payment failed, abandoned, still pending) and a cancelled or refunded one are ignored:
-     * they neither trigger nor block the order that follows. Read as rows, never from the instance pool.
+     * they neither trigger nor block the order that follows. An order placed before the referral does not
+     * count: the account may have existed, as a guest, before it was attached. Read as rows, never from the
+     * instance pool.
      *
      * @return array{id: int}|null
      */
-    private function firstValidatingOrderOf(int $refereeCustomerId, ConnectionInterface $connection): ?array
+    private function firstValidatingOrderOf(ReferralModel $referral, ConnectionInterface $connection): ?array
     {
         /** @var list<array{Id: int|string, StatusId: int|string|null}> $orders */
         $orders = OrderQuery::create()
-            ->filterByCustomerId($refereeCustomerId)
+            ->filterByCustomerId($referral->getRefereeCustomerId())
+            // Every date of the module is written to the second: an order of that very second counts.
+            ->filterByCreatedAt(['min' => $referral->getCreatedAt('Y-m-d H:i:s')])
             ->orderById()
             ->select(['Id', 'StatusId'])
             ->find($connection)

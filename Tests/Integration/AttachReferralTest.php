@@ -170,6 +170,25 @@ final class AttachReferralTest extends ActionIntegrationTestCase
         self::assertSame(0, ReferralRewardQuery::create()->filterByCustomerId($existing->getId())->count());
     }
 
+    public function testAGuestRecordCompletedByTheSignUpIsNotAttached(): void
+    {
+        $this->settingsWithoutMinimumAmount();
+        [, $code] = $this->sponsorWithCode();
+        $guest = $this->factory->customer($this->factory->customerTitle(), ['email' => 'guest@example.test']);
+        $guest->setIsGuest(1)->save();
+        $this->factory->order($guest);
+
+        $completed = $this->register('guest@example.test', $code);
+
+        self::assertSame($guest->getId(), $completed->getId(), 'the core completes the guest record instead of creating an account');
+        $reloaded = CustomerQuery::create()->findPk($guest->getId());
+        self::assertInstanceOf(Customer::class, $reloaded);
+        self::assertTrue((bool) $reloaded->getIsGuest(), 'the record stays a guest until the address is confirmed');
+        self::assertSame(0, ReferralQuery::create()->filterByRefereeCustomerId($guest->getId())->count());
+        self::assertSame(0, ReferralRewardQuery::create()->filterByCustomerId($guest->getId())->count());
+        self::assertNull($reloaded->getSponsor());
+    }
+
     public function testASecondAttachmentOfTheSameAccountIsIgnored(): void
     {
         $this->settingsWithoutMinimumAmount();

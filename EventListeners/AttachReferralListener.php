@@ -33,7 +33,8 @@ use Thelia\Log\Tlog;
  * Ties a new account to the sponsor whose code was typed on the sign-up form.
  *
  * Runs after the core saved the customer (priority 128). The code is read from the posted form of the
- * main request only, and checked again here: what the form validated is not trusted.
+ * main request only, and checked again here: what the form validated is not trusted. A guest record that the
+ * sign-up completed is never attached: it may carry orders placed before the referral.
  */
 final readonly class AttachReferralListener implements EventSubscriberInterface
 {
@@ -61,6 +62,12 @@ final readonly class AttachReferralListener implements EventSubscriberInterface
         $customer = $event->getCustomer();
         $request = $this->requestStack->getMainRequest();
         if (null === $customer || null === $request) {
+            return;
+        }
+
+        // The core completes an existing guest record (orders included) instead of creating an account, and
+        // leaves it a guest until the address is confirmed: that record is not a new account.
+        if ($customer->getIsGuest()) {
             return;
         }
 

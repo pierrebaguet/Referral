@@ -144,6 +144,25 @@ final class SponsorRewardTest extends ActionIntegrationTestCase
         self::assertCount(1, $this->mailsTo((string) $sponsor->getEmail()));
     }
 
+    public function testAnOrderPlacedBeforeTheReferralNeverTriggersTheReward(): void
+    {
+        [$sponsor] = $this->sponsorWithCode();
+        [$referee, $referral] = $this->refereeOf($sponsor);
+        $before = $this->factory->order($referee);
+        $this->getPropelConnection()->exec("UPDATE `order` SET `created_at` = '2000-01-01 10:00:00' WHERE `id` = ".(int) $before->getId());
+
+        $this->moveTo($before, OrderStatus::CODE_PAID);
+
+        self::assertSame(0, $this->sponsorRewardsOf($sponsor));
+        self::assertSame('registered', $this->reread($referral)->getStatus());
+
+        $after = $this->factory->order($referee);
+        $this->moveTo($after, OrderStatus::CODE_PAID);
+
+        self::assertSame(1, $this->sponsorRewardsOf($sponsor));
+        self::assertSame($after->getId(), $this->reread($referral)->getTriggerOrderId());
+    }
+
     public function testANeverPaidFirstOrderDoesNotBlockAPaidSecondOrder(): void
     {
         [$sponsor] = $this->sponsorWithCode();
