@@ -4,7 +4,8 @@
   "type": "thelia-module",
   "require": {
     "thelia/installer": "^1.6",
-    "thelia/core": "^3.4"
+    "thelia/core": "^3.4",
+    "thelia/flexy": "^1.4"
   },
   "extra": {
     "installer-name": "Referral"
