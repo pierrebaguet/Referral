@@ -16,6 +16,7 @@ namespace Referral\Reward;
 
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Connection\ConnectionInterface;
+use Propel\Runtime\Connection\ConnectionWrapper;
 use Propel\Runtime\Exception\PropelException;
 use Propel\Runtime\Propel;
 use Referral\EventListeners\AttachReferralListener;
@@ -77,6 +78,8 @@ final readonly class SponsorRewardEngine
         private iterable $issuers,
         // Autowired by its type: only the test environment defines one.
         private ?LockedSectionProbe $probe = null,
+        // Transaction levels open before any caller of the engine: none in a shop, the test's own in a test.
+        private int $baseTransactionDepth = 0,
     ) {
     }
 
@@ -88,6 +91,16 @@ final readonly class SponsorRewardEngine
     public function review(int $referralId, ?int $sponsorCustomerId): ?ReferralReward
     {
         $connection = Propel::getWriteConnection(ReferralTableMap::DATABASE_NAME);
+
+        // Inside the transaction of a caller the cap count would read that transaction's snapshot, and the
+        // rollback of a failed review would make the caller's own transaction uncommittable: do nothing, say so.
+        // The catch-up command reviews the referral again, outside any transaction.
+        if ($connection instanceof ConnectionWrapper && $connection->getNestedTransactionCount() > $this->baseTransactionDepth) {
+            Tlog::getInstance()->error('Referral: the review of referral #'.$referralId.' was skipped, a transaction is already open on the connection');
+
+            return null;
+        }
+
         $connection->beginTransaction();
 
         $referral = null;

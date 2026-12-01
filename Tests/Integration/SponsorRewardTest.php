@@ -14,8 +14,10 @@ declare(strict_types=1);
 
 namespace Referral\Tests\Integration;
 
+use Propel\Runtime\Connection\ConnectionWrapper;
 use Propel\Runtime\Propel;
 use Referral\Command\RetryPendingRewardsCommand;
+use Referral\DependencyInjection\Compiler\LockedSectionProbeForTestsPass;
 use Referral\Model\Referral as ReferralModel;
 use Referral\Model\ReferralCodeQuery;
 use Referral\Model\ReferralQuery;
@@ -212,6 +214,7 @@ final class SponsorRewardTest extends ActionIntegrationTestCase
             $this->getService(SameAddressDetector::class),
             $this->getService(ReferralClock::class),
             [$failingIssuer],
+            baseTransactionDepth: LockedSectionProbeForTestsPass::TEST_TRANSACTION_LEVELS,
         );
 
         self::assertNull($engine->review($referral->getId(), $sponsor->getId()));
@@ -454,6 +457,7 @@ final class SponsorRewardTest extends ActionIntegrationTestCase
                 {
                 }
             }],
+            baseTransactionDepth: LockedSectionProbeForTestsPass::TEST_TRANSACTION_LEVELS,
         );
         self::assertNull($failing->review($referral->getId(), $sponsor->getId()));
         self::assertSame('registered', $this->reread($referral)->getStatus());
@@ -481,6 +485,33 @@ final class SponsorRewardTest extends ActionIntegrationTestCase
         self::assertCount(1, $attributes);
         self::assertSame('*/15 * * * *', $attributes[0]->newInstance()->expression);
         self::assertSame(['thelia'], (array) $attributes[0]->newInstance()->schedule);
+    }
+
+    public function testAReviewInsideAnOpenTransactionDoesNothingAndLeavesTheTransactionAlone(): void
+    {
+        [$sponsor] = $this->sponsorWithCode();
+        [$referee, $referral] = $this->refereeOf($sponsor);
+        $order = $this->factory->order($referee);
+        $paid = OrderStatusQuery::create()->findOneByCode(OrderStatus::CODE_PAID);
+        self::assertInstanceOf(OrderStatus::class, $paid);
+        $order->setStatusId($paid->getId())->save();
+        self::assertSame(self::TEST_TRANSACTION_LEVELS, LockedSectionProbeForTestsPass::TEST_TRANSACTION_LEVELS, 'the container of the tests tolerates the levels of a test');
+        $connection = $this->getPropelConnection();
+        self::assertInstanceOf(ConnectionWrapper::class, $connection);
+        $depth = $connection->getNestedTransactionCount();
+
+        $connection->beginTransaction();
+
+        try {
+            $issued = $this->getService(SponsorRewardEngine::class)->review($referral->getId(), $sponsor->getId());
+            self::assertSame($depth + 1, $connection->getNestedTransactionCount(), 'the caller transaction is untouched');
+        } finally {
+            $connection->rollBack();
+        }
+
+        self::assertNull($issued);
+        self::assertSame('registered', $this->reread($referral)->getStatus());
+        self::assertSame(0, $this->sponsorRewardsOf($sponsor));
     }
 
     public function testAnOrderOfACustomerWhoIsNotARefereeCostsOneQueryOnTheReferralTables(): void

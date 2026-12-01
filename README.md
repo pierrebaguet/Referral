@@ -45,6 +45,9 @@ amounts 0 or more, the coupon validity at least 1 day, the monthly cap 0 or more
   `framework.trusted_proxies`, otherwise every visitor shares the proxy's address and one quota.
 - **Prefilled code**: the code of a referral link is remembered for the sign-up form and shown only while it can
   be used (programme on, code active).
+- **Open transaction**: a review dispatched from inside a transaction of the caller is skipped and logged as an
+  error (it could neither lock nor count safely, and its rollback would doom the caller's transaction); the
+  catch-up command reviews the referral again outside any transaction.
 - **Final statuses**: `capped` and `cancelled` are final. A later status change of the referee's orders never
   reopens such a referral.
 - **Welcome coupon**: the referee's coupon is issued at sign-up, before any paid order. The minimum cart amount
